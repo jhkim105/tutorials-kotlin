@@ -1,0 +1,157 @@
+openapi: 3.0.3
+info:
+  title: encrypt-envelope API (Type B - 봉투 암호화)
+  version: 0.2.0
+  description: |
+    레코드별 DEK로 앱이 AES-GCM 암호화, DEK는 Vault KEK로 보호. 인증 없음(범위 밖). /api/admin/** 은 데모 전용.
+    공통 게시글 API는 encrypt-transit 과 동일하다(포트만 8082, id는 UUID).
+servers:
+  - url: http://localhost:8082
+paths:
+  /api/posts:
+    post:
+      summary: 게시글 저장 (레코드당 DEK 1개 발급)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostCreateRequest' }
+      responses:
+        '201': { description: 생성됨 (Location /api/posts/{id}), content: { application/json: { schema: { $ref: '#/components/schemas/PostResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      summary: 게시글 목록 (최신순)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PostPageResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/posts/{id}:
+    get:
+      summary: 게시글 단건 조회
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PostResponse' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/admin/keks/post-kek:
+    get:
+      summary: KEK 정보
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/KeyInfoResponse' } } } }
+  /api/admin/keks/post-kek/rotate:
+    post:
+      summary: KEK 교체 (새 버전 생성, 데이터와 wrapped DEK 불변)
+      responses:
+        '200': { description: 교체 후 KEK 정보, content: { application/json: { schema: { $ref: '#/components/schemas/KeyInfoResponse' } } } }
+  /api/admin/posts/rewrap-deks:
+    post:
+      summary: 모든 wrapped DEK를 최신 KEK 버전으로 rewrap (데이터 암호문·IV 불변)
+      responses:
+        '200': { description: 집계 결과, content: { application/json: { schema: { $ref: '#/components/schemas/RewrapResult' } } } }
+  /api/admin/posts/rotate-deks:
+    post:
+      summary: 모든 레코드의 DEK 교체 (데이터 재암호화, KEK 교체와 독립). dek_rotated_at >= cutoff 인 레코드는 건너뛀다.
+      parameters:
+        - name: cutoff
+          in: query
+          description: 기본값은 요청 시작 시각(전체 교체). 부분 실패 후 이전 응답의 cutoff를 그대로 지정해 재실행하면 남은 레코드만 처리된다.
+          schema: { type: string, format: date-time }
+      responses:
+        '200': { description: 집계 결과, content: { application/json: { schema: { $ref: '#/components/schemas/DekRotationResult' } } } }
+        '409': { description: 다른 일괄 DEK 교체가 진행 중, content: { application/problem+json: { schema: { $ref: '#/components/schemas/ProblemDetail' } } } }
+  /api/admin/posts/{id}/rotate-dek:
+    post:
+      summary: 단건 DEK 교체
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 교체 완료 }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/admin/posts/{id}/crypto:
+    get:
+      summary: DB 원본 암호화 필드 (검증용)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecordCryptoView' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Problem:
+      description: RFC 9457 ProblemDetail
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+  schemas:
+    PostCreateRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 100000 }
+        memo: { type: string, maxLength: 10000, nullable: true }
+    PostResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        memo: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    PostPageResponse:
+      type: object
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/PostResponse' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    KeyInfoResponse:
+      type: object
+      properties:
+        name: { type: string, example: post-kek }
+        latestVersion: { type: integer }
+        minDecryptionVersion: { type: integer }
+    RewrapResult:
+      type: object
+      properties:
+        total: { type: integer }
+        rewrapped: { type: integer }
+        skipped: { type: integer }
+        failed: { type: integer }
+        latestVersion: { type: integer }
+    DekRotationResult:
+      type: object
+      properties:
+        total: { type: integer }
+        rotated: { type: integer }
+        skipped: { type: integer }
+        failed: { type: integer }
+        cutoff: { type: string, format: date-time }
+    RecordCryptoView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        bodyCipherHex: { type: string }
+        bodyIvHex: { type: string }
+        memoCipherHex: { type: string, nullable: true }
+        memoIvHex: { type: string, nullable: true }
+        dekWrapped: { type: string, example: 'vault:v1:AbC...' }
+        kekVersion: { type: integer }
+        encAlg: { type: string, example: A256GCM-v1 }
+        dekRotatedAt: { type: string, format: date-time }
+    ProblemDetail:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }

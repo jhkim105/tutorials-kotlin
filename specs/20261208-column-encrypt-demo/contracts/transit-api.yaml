@@ -1,0 +1,127 @@
+openapi: 3.0.3
+info:
+  title: encrypt-transit API (Type A - Transit 직접 암호화)
+  version: 0.2.0
+  description: |
+    본문/메모를 Vault Transit이 직접 암호화한다. 인증 없음(범위 밖). /api/admin/** 은 데모 전용.
+servers:
+  - url: http://localhost:8081
+paths:
+  /api/posts:
+    post:
+      summary: 게시글 저장
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostCreateRequest' }
+      responses:
+        '201': { description: 생성됨 (Location /api/posts/{id}), content: { application/json: { schema: { $ref: '#/components/schemas/PostResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      summary: 게시글 목록 (최신순)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PostPageResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/posts/{id}:
+    get:
+      summary: 게시글 단건 조회
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PostResponse' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /api/admin/keys/post-data:
+    get:
+      summary: Transit 키 정보
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/KeyInfoResponse' } } } }
+  /api/admin/keys/post-data/rotate:
+    post:
+      summary: 키 교체 (새 버전 생성, 기존 데이터 불변)
+      responses:
+        '200': { description: 교체 후 키 정보, content: { application/json: { schema: { $ref: '#/components/schemas/KeyInfoResponse' } } } }
+  /api/admin/posts/rewrap:
+    post:
+      summary: 모든 컬럼 암호문을 최신 키 버전으로 rewrap
+      responses:
+        '200': { description: 집계 결과, content: { application/json: { schema: { $ref: '#/components/schemas/RewrapResult' } } } }
+  /api/admin/posts/{id}/ciphertext:
+    get:
+      summary: DB 원본 암호문과 키 버전 (검증용)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CiphertextView' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Problem:
+      description: RFC 9457 ProblemDetail
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+  schemas:
+    PostCreateRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 100000 }
+        memo: { type: string, maxLength: 10000, nullable: true }
+    PostResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        memo: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    PostPageResponse:
+      type: object
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/PostResponse' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+    KeyInfoResponse:
+      type: object
+      properties:
+        name: { type: string, example: post-data }
+        latestVersion: { type: integer }
+        minDecryptionVersion: { type: integer }
+    RewrapResult:
+      type: object
+      properties:
+        total: { type: integer }
+        rewrapped: { type: integer }
+        skipped: { type: integer }
+        failed: { type: integer }
+        latestVersion: { type: integer }
+    ColumnCipher:
+      type: object
+      properties:
+        ciphertext: { type: string, example: 'vault:v1:AbC...' }
+        keyVersion: { type: integer }
+    CiphertextView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        body: { $ref: '#/components/schemas/ColumnCipher' }
+        memo: { allOf: [ { $ref: '#/components/schemas/ColumnCipher' } ], nullable: true }
+    ProblemDetail:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
