@@ -14,10 +14,7 @@ import jhkim105.ssecompare.common.StreamRequest
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.core.env.Environment
 import org.springframework.http.MediaType
-import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
@@ -34,19 +31,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 private val logger = KotlinLogging.logger {}
 
 @Configuration
-class SseExecutorConfig(private val environment: Environment) {
+class SseExecutorConfig {
     private var executor: ExecutorService? = null
 
     @Bean("sseTaskExecutor")
     fun sseTaskExecutor(): ExecutorService {
-        val useVt = environment.getProperty("spring.threads.virtual.enabled", Boolean::class.java, false)
-        val exec = if (useVt) {
-            logger.info { "Initializing VirtualThreadPerTaskExecutor for SseEmitter (Config B)" }
-            Executors.newVirtualThreadPerTaskExecutor()
-        } else {
-            logger.info { "Initializing FixedThreadPool(200) for SseEmitter (Config A)" }
-            Executors.newFixedThreadPool(200)
-        }
+        logger.info { "Initializing VirtualThreadPerTaskExecutor for SseEmitter (mvc-vt)" }
+        val exec = Executors.newVirtualThreadPerTaskExecutor()
         executor = exec
         return exec
     }
@@ -66,9 +57,6 @@ class ChatStreamController(
 ) {
     @PostMapping("/chat/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
     fun postStream(@Valid @RequestBody request: StreamRequest): SseEmitter = startStream(request)
-
-    @GetMapping("/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
-    fun getStream(@Valid @ModelAttribute request: StreamRequest): SseEmitter = startStream(request)
 
     private fun startStream(request: StreamRequest): SseEmitter {
         val emitter = SseEmitter(props.emitterTimeoutMs)

@@ -4,35 +4,34 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import jhkim105.ssecompare.common.StreamRequest
 import jhkim105.ssecompare.loadgen.LimitDetector
 import jhkim105.ssecompare.loadgen.MetricsRecorder
-import jhkim105.ssecompare.loadgen.RecoveryCheck
 import jhkim105.ssecompare.loadgen.ResultWriter
 import jhkim105.ssecompare.loadgen.ScenarioConfig
+import jhkim105.ssecompare.loadgen.ServerMetricsSnapshot
 import jhkim105.ssecompare.loadgen.SseClient
 import jhkim105.ssecompare.loadgen.StageResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 private val logger = KotlinLogging.logger {}
 
-object S5Drop {
+object S4LongHold {
     suspend fun run(
         client: SseClient,
         targetUrl: String,
         config: ScenarioConfig,
         resultWriter: ResultWriter,
-    ): Pair<StageResult, RecoveryCheck> {
+    ): Pair<StageResult, List<ServerMetricsSnapshot>> {
         val connections = config.connections.coerceAtLeast(1)
-        val dropCount = (connections * config.dropRatio).toInt()
-        val dropAfter = (config.events / 3).coerceAtLeast(1)
-        logger.info { "[S5] Starting mid-stream disconnect: connections=$connections, drop=$dropCount after $dropAfter events" }
+        logger.info { "[S4] Starting long hold: connections=$connections, events=${config.events}, intervalMs=${config.intervalMs}" }
 
-        val before = resultWriter.snapshotServerMetrics()
         val recorder = MetricsRecorder()
+        val trendSamples = mutableListOf<ServerMetricsSnapshot>()
         val req = StreamRequest(
-            prompt = "bench-S5-drop",
+            prompt = "bench-S4-long",
             events = config.events,
             intervalMs = config.intervalMs,
             persist = config.persist,
@@ -40,43 +39,33 @@ object S5Drop {
 
         val startMs = System.currentTimeMillis()
         coroutineScope {
-            val jobs = List(connections) { idx ->
+            val sampler = launch(Dispatchers.IO) {
+                while (isActive) {
+                    trendSamples.add(resultWriter.snapshotServerMetrics())
+                    delay(5_000L)
+                }
+            }
+            val jobs = List(connections) {
                 launch(Dispatchers.Default) {
-                    val outcome = client.streamPost(
-                        url = targetUrl,
-                        request = req,
-                        dropAfterEvents = if (idx < dropCount) dropAfter else null,
-                    )
+                    val outcome = client.streamPost(targetUrl, req)
                     recorder.record(outcome)
                 }
             }
             jobs.joinAll()
+            sampler.cancel()
         }
         val durationMs = System.currentTimeMillis() - startMs
         val clientSnap = recorder.snapshot(durationMs)
-
-        // Wait briefly for server cleanup + Prometheus scrape before recovery check
-        delay(3_000L)
-        val after = resultWriter.snapshotServerMetrics()
-        val activeOk = (after.activeConnections ?: 0.0) <= (before.activeConnections ?: 0.0) + 1.0
-        val threadsOk = before.liveThreads == null || after.liveThreads == null ||
-            after.liveThreads <= before.liveThreads + 20.0
-        val recovery = RecoveryCheck(
-            beforeActiveConnections = before.activeConnections,
-            afterActiveConnections = after.activeConnections,
-            beforeThreads = before.liveThreads,
-            afterThreads = after.liveThreads,
-            recovered = activeOk && threadsOk,
-        )
-
+        val serverSnap = resultWriter.snapshotServerMetrics()
         val limit = LimitDetector.evaluate(clientSnap, config.intervalMs)
+
         return StageResult(
-            stageName = "drop_c=$connections",
+            stageName = "hold_c=$connections",
             targetConnections = connections,
             client = clientSnap,
-            server = after,
+            server = serverSnap,
             limitReached = limit.reached,
             limitReason = limit.reason,
-        ) to recovery
+        ) to trendSamples
     }
 }

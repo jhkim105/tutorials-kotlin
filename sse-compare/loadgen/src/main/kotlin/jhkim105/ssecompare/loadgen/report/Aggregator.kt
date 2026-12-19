@@ -129,27 +129,27 @@ object Aggregator {
     }
 
     private fun buildMarkdown(rows: List<AggregatedRow>): String = buildString {
-        appendLine("# SSE Compare 벤치마크 결과 보고서")
+        appendLine("# SSE Compare 베스트 아키텍처 벤치마크 결과 보고서")
         appendLine()
-        appendLine("## 1. 실행 환경 및 공통 설정 (FR-014, FR-018)")
+        appendLine("## 1. 실행 환경 및 공통 설정 (FR-013, FR-017)")
         appendLine()
         appendLine("| 항목 | 설정값 |")
         appendLine("|------|--------|")
         appendLine("| 런타임 | Java 21, Kotlin 1.9.25, Spring Boot 3.4.4 |")
         appendLine("| 컨테이너 제한 | `cpus: 2.0`, `memory: 1g` |")
         appendLine("| JVM 옵션 | `-Xmx512m -Xms512m -XX:+UseG1GC` |")
-        appendLine("| Tomcat 설정 (MVC) | `threads.max: 200`, `max-connections: 20000`, `accept-count: 1000` |")
-        appendLine("| DB 커넥션 풀 (S4) | HikariCP `maximum-pool-size: 10`, R2DBC `max-size: 10` (획득 타임아웃 5s) |")
-        appendLine("| 한계 판정 기준 (SC-003) | 에러율 > 1% 또는 이벤트 간 지연 p99 > 2 × `intervalMs` |")
-        appendLine("| 해석 주의 | 로컬 macOS Docker Desktop 결과는 절대 수치가 아닌 **구성 간 상대 비교용** |")
+        appendLine("| Tomcat 설정 (`mvc-vt`) | `threads.virtual.enabled: true`, `max-connections: 20000`, `accept-count: 1000` |")
+        appendLine("| DB 커넥션 풀 (S2) | HikariCP `maximum-pool-size: 10`, R2DBC `max-size: 10` (획득 타임아웃 5s) |")
+        appendLine("| 한계 판정 기준 (SC-002) | 에러율 > 1% 또는 이벤트 간 지연 p99 > 2 × `intervalMs` |")
+        appendLine("| 해석 주의 | 로컬 macOS Docker Desktop 결과는 절대 수치가 아닌 **아키텍처 간 상대 비교용** |")
         appendLine()
         appendLine("## 2. 시나리오별 측정 비교표")
         appendLine()
         if (rows.isEmpty()) {
-            appendLine("_아직 수집된 벤치마크 결과가 없습니다. `./scripts/run-benchmark.sh <combo> <scenario>` 실행 후 `--report`로 재생성하세요._")
+            appendLine("_아직 수집된 벤치마크 결과가 없습니다. `./scripts/run-benchmark.sh <arch> <scenario>` 실행 후 `--report`로 재생성하세요._")
         } else {
-            appendLine("| 시나리오 | 구성 | 단계 | 반복 | TTFB p95(ms) | Gap p50/p95/p99(ms) | 에러율(%) | 처리량(ev/s) | 편차 경고(±15%) | 한계 | 스레드 | Heap(MB) |")
-            appendLine("|----------|------|------|------|--------------|---------------------|-----------|--------------|-----------------|------|--------|----------|")
+            appendLine("| 시나리오 | 아키텍처 | 단계 | 반복 | TTFB p95(ms) | Gap p50/p95/p99(ms) | 에러율(%) | 처리량(ev/s) | 편차 경고(±15%) | 한계 | 스레드 | Heap(MB) |")
+            appendLine("|----------|----------|------|------|--------------|---------------------|-----------|--------------|-----------------|------|--------|----------|")
             rows.forEach { r ->
                 val warn = if (r.deviationWarning) "⚠️ p95:${"%.1f".format(r.maxP95DeviationPct)}% tp:${"%.1f".format(r.maxThroughputDeviationPct)}%" else "OK"
                 val lim = if (r.limitReached) "LIMIT" else "-"
@@ -165,14 +165,13 @@ object Aggregator {
             }
         }
         appendLine()
-        appendLine("## 3. 워크로드별 실서비스 추천 (SC-008)")
+        appendLine("## 3. 실무 도입 선택 가이드 (SC-007)")
         appendLine()
-        appendLine("| 워크로드 유형 | 추천 구성 | 근거 및 트레이드오프 |")
-        appendLine("|---------------|-----------|----------------------|")
-        appendLine("| **기존 MVC + JPA 블로킹 서비스** | **B (MVC + SseEmitter + Virtual Thread)** | `spring.threads.virtual.enabled=true` 설정만으로 플랫폼 스레드 200개 한계를 돌파한다. 코드 변경·마이그레이션 비용이 가장 낮으며, DB 병목은 HikariCP 풀 크기로 명확히 통제된다. |")
-        appendLine("| **신규 I/O 중심 서비스 (LLM 프록시 등)** | **E (WebFlux + Coroutine Flow)** | Netty 논블로킹 이벤트 루프와 Kotlin `suspend`/`Flow` 조합으로 연결당 메모리와 스레드 오버헤드가 가장 적고, 느린 클라이언트 백프레셔가 자연스럽다. 단, 블로킹 라이브러리 혼용 시 격리(`Dispatchers.IO`) 또는 R2DBC 전환이 필요하다. |")
-        appendLine("| **MVC 유지 + 코루틴 스트림 문법 선호** | **C2 (MVC + Flow + VT Dispatcher)** | 기존 서블릿 필터/보안/JPA 생태계를 유지하면서 코루틴 `Flow` 문법을 쓸 수 있다. 다만 쓰기 시점에는 서블릿 스레드를 거치므로 초대규모 동시 연결에서는 WebFlux(E)보다 불리하다. |")
-        appendLine("| **팀이 Reactor에 익숙한 리액티브 서비스** | **D (WebFlux + Reactor Flux)** | E와 동등한 Netty 논블로킹 확장성을 제공하지만, 코루틴 대비 코드 가독성과 디버깅 학습 비용이 높다. |")
+        appendLine("| 워크로드 / 팀 상황 | 추천 아키텍처 | 근거 및 트레이드오프 |")
+        appendLine("|-------------------|---------------|----------------------|")
+        appendLine("| **기존 Spring MVC + JPA 기반 서비스** | **`mvc-vt`** (MVC + `SseEmitter` + Virtual Thread + JPA) | `spring.threads.virtual.enabled=true`로 기존 플랫폼 스레드 고갈 한계를 돌파하며 JPA·QueryDSL·서블릿 생태계를 그대로 유지한다. 코드 복잡도와 마이그레이션 비용이 가장 낮다. |")
+        appendLine("| **WebFlux 도입 + 기존 JPA/JDBC 유지 필요** | **`webflux-jdbc`** (WebFlux + `Flow` + JDBC `Dispatchers.IO` 격리) | R2DBC 전환 없이 Netty 기반 SSE 확장성을 얻는 절충안이다. 다만 DB 구간은 `Dispatchers.IO`와 커넥션 풀에 묶이므로 `mvc-vt` 대비 실익을 측정 수치로 반드시 비교해야 한다. |")
+        appendLine("| **신규 고동시성 I/O 중심 서비스 (LLM 프록시 등)** | **`webflux-r2dbc`** (WebFlux + `Flow` + R2DBC) | Netty 논블로킹 이벤트 루프와 코루틴 `Flow`, R2DBC로 엔드투엔드 논블로킹을 완성해 연결당 메모리·스레드 오버헤드가 가장 적다. 단, R2DBC 학습·운영 비용과 JPA 미지원 트레이드오프가 있다. |")
     }
 
     internal fun median(values: List<Double>): Double {

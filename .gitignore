@@ -76,4 +76,5 @@ node_modules/
 .antigravitycli/
 graphify-out/
 intent.md
+specs/20261119-sse-streaming-comparison/tasks.md
 

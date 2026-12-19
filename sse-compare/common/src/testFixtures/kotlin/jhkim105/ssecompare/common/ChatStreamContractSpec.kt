@@ -14,7 +14,6 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -71,32 +70,8 @@ abstract class ChatStreamContractSpec : BehaviorSpec() {
                     val donePayload = objectMapper.readValue<DoneEventData>(dones.first().data!!)
                     donePayload.total shouldBe 4
 
-                    // FR-010: 3 intervals of 40ms should take at least ~90ms
+                    // FR-009: 3 intervals of 40ms should take at least ~80ms
                     elapsedMs shouldBeGreaterThanOrEqual 80L
-
-                    waitUntilZeroActiveConnections()
-                    sseMetrics.activeConnections() shouldBe 0
-                }
-            }
-        }
-
-        given("GET /stream 기준선 요청") {
-            `when`("쿼리 파라미터로 events=3, intervalMs=20 요청을 보내면") {
-                then("POST 와 동일한 형식의 SSE 스트림을 수신한다") {
-                    val encodedPrompt = URLEncoder.encode("hello get", StandardCharsets.UTF_8)
-                    val httpReq = HttpRequest.newBuilder()
-                        .uri(URI.create("${baseUrl()}/stream?prompt=$encodedPrompt&events=3&intervalMs=20"))
-                        .GET()
-                        .build()
-
-                    val response = httpClient.send(httpReq, HttpResponse.BodyHandlers.ofInputStream())
-                    val items = readAllSse(response)
-
-                    response.statusCode() shouldBe 200
-                    response.headers().firstValue("Content-Type").orElse("") shouldContain "text/event-stream"
-
-                    items.filter { it.event == StreamEventNames.MESSAGE } shouldHaveSize 3
-                    items.filter { it.event == StreamEventNames.DONE } shouldHaveSize 1
 
                     waitUntilZeroActiveConnections()
                     sseMetrics.activeConnections() shouldBe 0

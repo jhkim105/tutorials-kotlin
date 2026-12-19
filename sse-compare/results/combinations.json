@@ -1,62 +1,35 @@
 [
   {
-    "id": "A",
+    "id": "mvc-vt",
     "module": "app-mvc-sseemitter",
-    "profiles": [],
-    "port": 8081,
-    "stack": "TOMCAT",
-    "concurrency": "PLATFORM",
-    "returnType": "SseEmitter",
-    "prometheusJob": "sse-compare-mvc-sseemitter"
-  },
-  {
-    "id": "B",
-    "module": "app-mvc-sseemitter",
-    "profiles": ["vt"],
+    "dbProfile": "db-jpa",
     "port": 8081,
     "stack": "TOMCAT",
     "concurrency": "VIRTUAL",
     "returnType": "SseEmitter",
+    "dbMode": "JPA",
     "prometheusJob": "sse-compare-mvc-sseemitter"
   },
   {
-    "id": "C1",
-    "module": "app-mvc-flow",
-    "profiles": [],
-    "port": 8082,
-    "stack": "TOMCAT",
-    "concurrency": "COROUTINE_DEFAULT",
-    "returnType": "Flow",
-    "prometheusJob": "sse-compare-mvc-flow"
-  },
-  {
-    "id": "C2",
-    "module": "app-mvc-flow",
-    "profiles": ["vt"],
-    "port": 8082,
-    "stack": "TOMCAT",
-    "concurrency": "COROUTINE_VT",
-    "returnType": "Flow",
-    "prometheusJob": "sse-compare-mvc-flow"
-  },
-  {
-    "id": "D",
-    "module": "app-webflux-flux",
-    "profiles": [],
-    "port": 8083,
-    "stack": "NETTY",
-    "concurrency": "REACTOR",
-    "returnType": "Flux",
-    "prometheusJob": "sse-compare-webflux-flux"
-  },
-  {
-    "id": "E",
+    "id": "webflux-jdbc",
     "module": "app-webflux-flow",
-    "profiles": [],
+    "dbProfile": "db-jpa",
     "port": 8084,
     "stack": "NETTY",
     "concurrency": "COROUTINE_SUSPEND",
     "returnType": "Flow",
+    "dbMode": "JDBC_ISOLATED",
+    "prometheusJob": "sse-compare-webflux-flow"
+  },
+  {
+    "id": "webflux-r2dbc",
+    "module": "app-webflux-flow",
+    "dbProfile": "db-r2dbc",
+    "port": 8084,
+    "stack": "NETTY",
+    "concurrency": "COROUTINE_SUSPEND",
+    "returnType": "Flow",
+    "dbMode": "R2DBC",
     "prometheusJob": "sse-compare-webflux-flow"
   }
 ]

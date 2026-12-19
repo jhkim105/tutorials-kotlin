@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: SSE Compare - Chat Stream API
-  version: 1.0.0
+  version: 2.0.0
   description: |
-    모든 비교 구성(A, B, C1, C2, D, E)이 동일하게 제공해야 하는 외부 계약.
+    실무 비교 대상 아키텍처 3종(mvc-vt, webflux-jdbc, webflux-r2dbc)이 동일하게 제공해야 하는 외부 계약.
     공통 계약 테스트(`ChatStreamContractSpec`)의 기준이다.
 paths:
   /chat/stream:
@@ -34,28 +34,6 @@ paths:
                 data: {"total":1,"serverTs":1763536000100}
         '400':
           description: 검증 실패 (스트림 시작 전)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /stream:
-    get:
-      summary: GET SSE 기준선 (바디 처리 비용 분리용)
-      parameters:
-        - { name: prompt, in: query, required: true, schema: { type: string } }
-        - { name: events, in: query, required: true, schema: { type: integer } }
-        - { name: intervalMs, in: query, required: true, schema: { type: integer, format: int64 } }
-        - { name: persist, in: query, required: false, schema: { type: boolean, default: false } }
-        - { name: failAt, in: query, required: false, schema: { type: integer, minimum: 1 } }
-      responses:
-        '200':
-          description: POST와 동일한 이벤트 형식의 SSE 스트림
-          content:
-            text/event-stream:
-              schema:
-                type: string
-        '400':
-          description: 검증 실패
           content:
             application/json:
               schema:

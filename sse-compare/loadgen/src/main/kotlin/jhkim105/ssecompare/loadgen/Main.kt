@@ -6,11 +6,9 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import jhkim105.ssecompare.common.StreamRequest
 import jhkim105.ssecompare.loadgen.report.Aggregator
 import jhkim105.ssecompare.loadgen.scenario.S1RampUp
-import jhkim105.ssecompare.loadgen.scenario.S2ShortStreams
-import jhkim105.ssecompare.loadgen.scenario.S3LongHold
-import jhkim105.ssecompare.loadgen.scenario.S4WithDb
-import jhkim105.ssecompare.loadgen.scenario.S5Drop
-import jhkim105.ssecompare.loadgen.scenario.S6SlowClient
+import jhkim105.ssecompare.loadgen.scenario.S2WithDb
+import jhkim105.ssecompare.loadgen.scenario.S3Drop
+import jhkim105.ssecompare.loadgen.scenario.S4LongHold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
@@ -31,8 +29,8 @@ fun main(args: Array<String>) {
         return
     }
 
-    val combo = parsed["combo"] ?: error("--combo is required (e.g. A, B, C1, C2, D, E)")
-    val scenarioId = parsed["scenario"] ?: error("--scenario is required (S1..S6)")
+    val combo = parsed["combo"] ?: error("--combo is required (mvc-vt | webflux-jdbc | webflux-r2dbc)")
+    val scenarioId = parsed["scenario"] ?: error("--scenario is required (S1..S4)")
     val baseUrl = (parsed["url"] ?: "http://localhost:8081").trimEnd('/')
     val targetUrl = "$baseUrl/chat/stream"
     val prometheusUrl = parsed["prometheus"]
@@ -47,7 +45,7 @@ fun main(args: Array<String>) {
         ?: error("scenarios.json not found on classpath")
     val scenarios: List<ScenarioConfig> = objectMapper.readValue(scenariosStream)
     val scenario = scenarios.find { it.id.equals(scenarioId, ignoreCase = true) }
-        ?: error("Unknown scenario: $scenarioId")
+        ?: error("Unknown scenario: $scenarioId (expected S1..S4)")
 
     val resultWriter = ResultWriter(prometheusUrl, prometheusJob)
 
@@ -76,23 +74,21 @@ fun main(args: Array<String>) {
                     stages.addAll(st)
                     limitStage = lim
                 }
-                "S2" -> stages.add(S2ShortStreams.run(client, targetUrl, scenario, resultWriter))
-                "S3" -> {
-                    val (st, samples) = S3LongHold.run(client, targetUrl, scenario, resultWriter)
-                    stages.add(st)
-                    trendSamples = samples
-                }
-                "S4" -> {
-                    val (st, lim) = S4WithDb.run(client, targetUrl, scenario, resultWriter, overrideStages)
+                "S2" -> {
+                    val (st, lim) = S2WithDb.run(client, targetUrl, scenario, resultWriter, overrideStages)
                     stages.addAll(st)
                     limitStage = lim
                 }
-                "S5" -> {
-                    val (st, rec) = S5Drop.run(client, targetUrl, scenario, resultWriter)
+                "S3" -> {
+                    val (st, rec) = S3Drop.run(client, targetUrl, scenario, resultWriter)
                     stages.add(st)
                     recovery = rec
                 }
-                "S6" -> stages.add(S6SlowClient.run(client, targetUrl, scenario, resultWriter))
+                "S4" -> {
+                    val (st, samples) = S4LongHold.run(client, targetUrl, scenario, resultWriter)
+                    stages.add(st)
+                    trendSamples = samples
+                }
                 else -> error("Unsupported scenario: ${scenario.id}")
             }
 

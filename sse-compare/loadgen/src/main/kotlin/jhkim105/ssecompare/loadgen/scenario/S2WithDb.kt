@@ -5,7 +5,7 @@ import jhkim105.ssecompare.loadgen.ScenarioConfig
 import jhkim105.ssecompare.loadgen.SseClient
 import jhkim105.ssecompare.loadgen.StageResult
 
-object S4WithDb {
+object S2WithDb {
     suspend fun run(
         client: SseClient,
         targetUrl: String,

@@ -21,8 +21,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.springframework.http.MediaType
 import org.springframework.http.codec.ServerSentEvent
-import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
@@ -39,9 +37,6 @@ class ChatStreamController(
 ) {
     @PostMapping("/chat/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
     fun postStream(@Valid @RequestBody request: StreamRequest): Flow<ServerSentEvent<Any>> = streamFlow(request)
-
-    @GetMapping("/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
-    fun getStream(@Valid @ModelAttribute request: StreamRequest): Flow<ServerSentEvent<Any>> = streamFlow(request)
 
     private fun streamFlow(request: StreamRequest): Flow<ServerSentEvent<Any>> = flow {
         val handle = sseMetrics.openConnection()

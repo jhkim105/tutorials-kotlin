@@ -9,6 +9,9 @@ server:
 spring:
   application:
     name: sse-compare-mvc-sseemitter
+  threads:
+    virtual:
+      enabled: true
   main:
     web-application-type: servlet
   autoconfigure:
